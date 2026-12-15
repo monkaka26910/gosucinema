@@ -6,14 +6,14 @@
   <meta name="theme-color" content="#09090b" id="meta-theme-color" />
   <meta name="description" content="GOSU Credit Manager — Theo dõi credit Dreamina AI theo thời gian thực cho Team Media GOSU." />
   <title>GOSU Credit · Dreamina AI</title>
-  <link rel="icon" type="image/x-icon" href="./favicon.ico?v=1.7" />
-  <link rel="icon" type="image/png" sizes="256x256" href="./favicon.png?v=1.7" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=1.7" />
-  <link rel="manifest" href="./manifest.webmanifest?v=1.7" />
+  <link rel="icon" type="image/x-icon" href="./favicon.ico?v=1.8" />
+  <link rel="icon" type="image/png" sizes="256x256" href="./favicon.png?v=1.8" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=1.8" />
+  <link rel="manifest" href="./manifest.webmanifest?v=1.8" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=1.7" />
+  <link rel="stylesheet" href="./styles.css?v=1.8" />
   <script>
     // Apply saved theme before first paint to prevent flash
     (function () {
@@ -150,7 +150,13 @@
           <span class="section-count tabular" id="projects-count">0</span>
           <span class="cycle-chip tabular" id="projects-cycle-chip" hidden></span>
         </div>
-        <span class="section-meta tabular" id="projects-total-meta"></span>
+        <div class="section-header-right">
+          <div class="mini-seg" id="projects-view-toggle" hidden role="tablist" aria-label="Lọc dự án ghim">
+            <button type="button" class="mini-seg-btn" id="btn-view-active" data-active="true">Có tiêu</button>
+            <button type="button" class="mini-seg-btn" id="btn-view-all" data-active="false">Tất cả ghim</button>
+          </div>
+          <span class="section-meta tabular" id="projects-total-meta"></span>
+        </div>
       </div>
 
       <div class="list-card" id="projects-list">
@@ -309,12 +315,21 @@
             </form>
           </div>
 
-          <!-- TAB 2: Projects CRUD (All Projects + Pin Toggle + Instant Logo Upload) -->
+          <!-- TAB 2: Projects CRUD (All Projects + Dreamina Pinned Import + Pin Toggle + Instant Logo Upload) -->
           <div id="tab-projects" hidden style="margin-top: 16px;">
             <div class="form-stack">
+              <!-- Dreamina Detected Pinned & Recent Sessions -> 1-Click Add to Tracking -->
+              <div class="dreamina-import-box" id="dreamina-import-box" hidden>
+                <div class="field-label-row">
+                  <span class="field-label">Phiên từ Dreamina (thêm vào theo dõi)</span>
+                  <button type="button" class="text-btn" id="btn-sync-all-pinned">+ Thêm tất cả phiên ghim</button>
+                </div>
+                <div class="dreamina-session-list" id="dreamina-session-list"></div>
+              </div>
+
               <div class="field">
                 <div class="field-label-row">
-                  <span class="field-label">Tất cả dự án (chọn để sửa hoặc thêm mới)</span>
+                  <span class="field-label">Dự án đang quản lý (chọn để sửa hoặc thêm mới)</span>
                   <span class="pin-status-badge" id="proj-pin-status-badge" data-pinned="true">Đang ghim</span>
                 </div>
                 <div class="project-picker" id="project-picker"></div>
@@ -574,7 +589,7 @@
   <!-- Quiet Toast -->
   <div class="toast" id="toast" data-visible="false" role="status" aria-live="polite"></div>
 
-  <script src="./config.js?v=1.7"></script>
-  <script src="./app.js?v=1.7"></script>
+  <script src="./config.js?v=1.8"></script>
+  <script src="./app.js?v=1.8"></script>
 </body>
 </html>

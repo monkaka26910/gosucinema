@@ -1,7 +1,7 @@
 /**
- * GOSU Credit Manager — Minimalist Realtime Frontend (v1.7)
+ * GOSU Credit Manager — Minimalist Realtime Frontend (v1.8)
  * Zero dependencies · Pure Vanilla JS · SSE Realtime · Strict Admin Editing
- * Billing-Cycle Filtering & Archive Selector · Reconciled Spend Breakdown · Exact VND
+ * Billing-Cycle Filter & Archive · Dreamina Pinned Tracker Import · Reconciled Spend
  */
 (function () {
   'use strict';
@@ -81,6 +81,9 @@
 
       projectsCount: $('projects-count'),
       projectsCycleChip: $('projects-cycle-chip'),
+      projectsViewToggle: $('projects-view-toggle'),
+      btnViewActive: $('btn-view-active'),
+      btnViewAll: $('btn-view-all'),
       projectsTotalMeta: $('projects-total-meta'),
       projectsList: $('projects-list'),
       projectsFilterBar: $('projects-filter-bar'),
@@ -125,6 +128,9 @@
       usageNote: $('usage-note'),
       btnSubmitUsage: $('btn-submit-usage'),
 
+      dreaminaImportBox: $('dreamina-import-box'),
+      btnSyncAllPinned: $('btn-sync-all-pinned'),
+      dreaminaSessionList: $('dreamina-session-list'),
       projectPicker: $('project-picker'),
       projPinStatusBadge: $('proj-pin-status-badge'),
       formProject: $('form-project'),
@@ -542,11 +548,13 @@
 
     var cycles = Array.isArray(raw.cycles) ? raw.cycles : [];
     var selectedCycle = raw.selected_cycle || (cycles.length ? cycles[0] : null);
+    var dreaminaSessions = Array.isArray(raw.dreamina_sessions) ? raw.dreamina_sessions : [];
 
     return {
       account: account,
       projects: allProjects,
       pinned_projects: pinnedProjects,
+      dreamina_sessions: dreaminaSessions,
       report: raw.report || null,
       cycles: cycles,
       selected_cycle: selectedCycle,
@@ -725,12 +733,25 @@
     }, 0);
     var cycleUsedCredits = account ? Math.max(0, Number(account.used_credits) || 0) : totalPinnedCredits;
     var unallocatedCredits = Math.max(0, cycleUsedCredits - totalPinnedCredits);
+    var freeCreditsExtra = Math.max(0, totalPinnedCredits - cycleUsedCredits);
     var activeProjects = pinnedProjects.filter(function (p) { return p.credits_used > 0; });
     var zeroProjects = pinnedProjects.filter(function (p) { return p.credits_used <= 0; });
 
-    el.projectsCount.textContent = activeProjects.length > 0
-      ? String(activeProjects.length)
-      : String(pinnedProjects.length);
+    el.projectsCount.textContent = (activeProjects.length > 0 && zeroProjects.length > 0)
+      ? (activeProjects.length + ' / ' + pinnedProjects.length + ' ghim')
+      : (pinnedProjects.length + ' ghim');
+
+    if (el.projectsViewToggle && el.btnViewActive && el.btnViewAll) {
+      if (activeProjects.length > 0 && zeroProjects.length > 0) {
+        el.projectsViewToggle.hidden = false;
+        el.btnViewActive.textContent = 'Có tiêu (' + activeProjects.length + ')';
+        el.btnViewAll.textContent = 'Tất cả ghim (' + pinnedProjects.length + ')';
+        el.btnViewActive.setAttribute('data-active', state.showZeroProjects ? 'false' : 'true');
+        el.btnViewAll.setAttribute('data-active', state.showZeroProjects ? 'true' : 'false');
+      } else {
+        el.projectsViewToggle.hidden = true;
+      }
+    }
 
     var denominator = Math.max(cycleUsedCredits, totalPinnedCredits, 1);
     if (totalPinnedCredits > 0) {
@@ -739,6 +760,9 @@
         : '';
       if (cycleUsedCredits > 0 && unallocatedCredits > 0) {
         el.projectsTotalMeta.textContent = 'Đã lọc: ' + fmtNum(totalPinnedCredits) + ' / ' + fmtNum(cycleUsedCredits) + ' credit' +
+          (totalPinnedVnd ? (' · ' + totalPinnedVnd) : '');
+      } else if (cycleUsedCredits > 0 && freeCreditsExtra > 0) {
+        el.projectsTotalMeta.textContent = fmtNum(totalPinnedCredits) + ' credit (gồm ' + fmtNum(freeCreditsExtra) + ' tặng ngày)' +
           (totalPinnedVnd ? (' · ' + totalPinnedVnd) : '');
       } else {
         el.projectsTotalMeta.textContent = fmtNum(totalPinnedCredits) + ' credit' +
@@ -1628,6 +1652,7 @@
     // CRITICAL FIX: Refresh chip labels ONLY — NEVER call loadProjectIntoForm() during SSE!
     if (state.activeTab === 'projects') {
       renderProjectPickerChipsOnly();
+      renderDreaminaSessionImporter();
     }
   }
 
@@ -1697,8 +1722,57 @@
     el.projectPicker.innerHTML = chips.join('');
   }
 
+  function renderDreaminaSessionImporter() {
+    if (!el.dreaminaImportBox || !el.dreaminaSessionList) return;
+    var list = (state.snapshot && Array.isArray(state.snapshot.dreamina_sessions))
+      ? state.snapshot.dreamina_sessions
+      : [];
+    if (!list.length) {
+      el.dreaminaImportBox.hidden = true;
+      return;
+    }
+    el.dreaminaImportBox.hidden = false;
+
+    // Sort: untracked pinned first, then tracked pinned, then untracked recent
+    var sorted = list.slice().sort(function (a, b) {
+      var rank = function (s) {
+        if (s.pinned && !s.tracked_pinned) return 0;
+        if (s.pinned && s.tracked_pinned) return 1;
+        if (!s.tracked_pinned) return 2;
+        return 3;
+      };
+      return rank(a) - rank(b);
+    });
+
+    var untrackedPinnedCount = sorted.filter(function (s) { return s.pinned && !s.tracked_pinned; }).length;
+    if (el.btnSyncAllPinned) {
+      el.btnSyncAllPinned.textContent = untrackedPinnedCount > 0
+        ? ('+ Thêm ' + untrackedPinnedCount + ' phiên ghim mới')
+        : 'Đồng bộ lại phiên ghim';
+    }
+
+    el.dreaminaSessionList.innerHTML = sorted.slice(0, 20).map(function (s) {
+      var pinBadge = s.pinned ? '<span class="dreamina-pin-tag">Ghim</span>' : '';
+      var actionHtml = s.tracked_pinned
+        ? '<span class="dreamina-tracked-pill">✓ Đang theo dõi</span>'
+        : '<button type="button" class="dreamina-add-btn" data-add-ds-title="' + escapeHtml(s.title) +
+            '" data-add-ds-sid="' + escapeHtml(s.session_id || '') +
+            '" data-add-ds-pid="' + escapeHtml(s.project_id || '') + '">+ Thêm theo dõi</button>';
+      return (
+        '<div class="dreamina-session-row">' +
+          '<div class="dreamina-session-info">' +
+            pinBadge +
+            '<span class="dreamina-session-name" title="' + escapeHtml(s.title) + '">' + escapeHtml(s.title) + '</span>' +
+          '</div>' +
+          actionHtml +
+        '</div>'
+      );
+    }).join('');
+  }
+
   function renderProjectPickerAndLoadForm() {
     renderProjectPickerChipsOnly();
+    renderDreaminaSessionImporter();
     loadProjectIntoForm(state.selectedProjectId);
   }
 
@@ -1863,21 +1937,28 @@
       });
     }
 
-    // Toggle showing 0-credit projects in selected cycle
+    // Toggle showing active-only vs all pinned projects in selected cycle
+    function setShowZeroProjects(showAll) {
+      state.showZeroProjects = Boolean(showAll);
+      if (state.snapshot) {
+        renderProjects(
+          state.snapshot.pinned_projects,
+          null,
+          false,
+          state.snapshot.account,
+          state.snapshot.report,
+          state.snapshot.selected_cycle
+        );
+      }
+    }
+    if (el.btnViewActive) {
+      el.btnViewActive.addEventListener('click', function () { setShowZeroProjects(false); });
+    }
+    if (el.btnViewAll) {
+      el.btnViewAll.addEventListener('click', function () { setShowZeroProjects(true); });
+    }
     if (el.toggleZeroProjectsBtn) {
-      el.toggleZeroProjectsBtn.addEventListener('click', function () {
-        state.showZeroProjects = !state.showZeroProjects;
-        if (state.snapshot) {
-          renderProjects(
-            state.snapshot.pinned_projects,
-            null,
-            false,
-            state.snapshot.account,
-            state.snapshot.report,
-            state.snapshot.selected_cycle
-          );
-        }
-      });
+      el.toggleZeroProjectsBtn.addEventListener('click', function () { setShowZeroProjects(!state.showZeroProjects); });
     }
 
     // Toggle logs expansion
@@ -2010,6 +2091,56 @@
         el.btnSubmitUsage.disabled = false;
       }
     });
+
+    // Tab 2: Dreamina Pinned / Session 1-Click Add to Tracking
+    if (el.btnSyncAllPinned) {
+      el.btnSyncAllPinned.addEventListener('click', async function () {
+        clearEditorError();
+        el.btnSyncAllPinned.disabled = true;
+        try {
+          var res = await apiMutate('POST', '/api/projects/sync-pinned', { replace_pinned_set: false });
+          renderProjectPickerChipsOnly();
+          renderDreaminaSessionImporter();
+          var added = (res && Array.isArray(res.added)) ? res.added : [];
+          showToast(
+            added.length
+              ? ('Đã thêm vào theo dõi: ' + added.join(', '))
+              : ('Đã đồng bộ đủ ' + ((res && res.pinned_count) || 0) + ' dự án ghim')
+          );
+        } catch (err) {
+          showEditorError(err.message);
+        } finally {
+          el.btnSyncAllPinned.disabled = false;
+        }
+      });
+    }
+
+    if (el.dreaminaSessionList) {
+      el.dreaminaSessionList.addEventListener('click', async function (ev) {
+        var btn = ev.target.closest('.dreamina-add-btn');
+        if (!btn) return;
+        clearEditorError();
+        var title = btn.getAttribute('data-add-ds-title') || '';
+        var sid = btn.getAttribute('data-add-ds-sid') || '';
+        var existingPid = btn.getAttribute('data-add-ds-pid') || '';
+        if (!title) return;
+        btn.disabled = true;
+        btn.textContent = 'Đang thêm...';
+        try {
+          var payload = { name: title, pinned: true };
+          if (existingPid) payload.id = existingPid;
+          if (sid) payload.dreamina_session_id = sid;
+          await apiMutate('POST', '/api/projects', payload);
+          renderProjectPickerChipsOnly();
+          renderDreaminaSessionImporter();
+          showToast('Đã thêm "' + title + '" vào theo dõi');
+        } catch (err) {
+          showEditorError(err.message);
+          btn.disabled = false;
+          btn.textContent = '+ Thêm theo dõi';
+        }
+      });
+    }
 
     // Tab 2: Project Picker & Instant Logo Controls
     el.projectPicker.addEventListener('click', function (ev) {
