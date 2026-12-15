@@ -1,0 +1,23 @@
+{
+  "name": "GOSU Credit Manager",
+  "short_name": "GOSU Credit",
+  "description": "Theo dõi credit Dreamina AI theo thời gian thực cho Team Media GOSU.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "./favicon.png?v=1.6.2",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./apple-touch-icon.png?v=1.6.2",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

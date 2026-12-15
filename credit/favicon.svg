@@ -1,19 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1E1E24"/>
-      <stop offset="100%" stop-color="#0D0D10"/>
-    </linearGradient>
-    <linearGradient id="arc" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F5F5F7"/>
-      <stop offset="100%" stop-color="#A1A1AA"/>
-    </linearGradient>
-    <linearGradient id="pulse" x1="36" y1="28" x2="50" y2="42" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#34D399"/>
-      <stop offset="100%" stop-color="#10B981"/>
-    </linearGradient>
-  </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.5"/>
-  <path d="M44.5 23.2A14.5 14.5 0 1 0 46.5 34.5H33.5" stroke="url(#arc)" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="44" cy="22" r="4.2" fill="url(#pulse)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <path d="M59 38h143c22 0 39 17 39 39v67l-22 18V77c0-9-7-16-16-16H59V38z" fill="#B54815"/>
+  <rect x="15" y="79" width="213" height="134" rx="28" fill="#FB9536"/>
+  <rect x="15" y="108" width="213" height="16" fill="#2E160A"/>
+  <rect x="41" y="164" width="41" height="12" rx="6" fill="#2E160A"/>
+  <path d="M161 131h20c13 0 22 8 22 21v28c0 13-9 22-22 22h-34c-13 0-22-9-22-22v-28c0-13 9-21 22-21h14zm-14 15c-4 0-7 3-7 7v26c0 4 3 7 7 7h34c4 0 7-3 7-7v-8h-23v-14h38v-4c0-4-3-7-7-7h-49z" fill="#2E160A"/>
 </svg>

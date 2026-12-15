@@ -1,7 +1,7 @@
 /**
- * GOSU Credit Manager — Minimalist Realtime Frontend (v1.5)
+ * GOSU Credit Manager — Minimalist Realtime Frontend (v1.7)
  * Zero dependencies · Pure Vanilla JS · SSE Realtime · Strict Admin Editing
- * Clean Pinned Projects · Instant Avatar Save · Subtle Secondary VND · Compact 3-Row Logs
+ * Billing-Cycle Filtering & Archive Selector · Reconciled Spend Breakdown · Exact VND
  */
 (function () {
   'use strict';
@@ -9,7 +9,7 @@
   var CFG = window.GOSU_CONFIG;
   var NEW_PROJECT_SENTINEL = '__NEW__';
   var DEFAULT_LOG_LIMIT = 3;
-  var DEFAULT_MONTHLY_PRICE_VND = 2099000;
+  var DEFAULT_MONTHLY_PRICE_VND = 2100000;
   var MAX_LOGO_DATA_URL_BYTES = 195 * 1024;
 
   var state = {
@@ -23,6 +23,9 @@
     auditMode: 'wallet',
     selectedProjectId: '',
     projectLogoUrl: '',
+    selectedCycleKey: '',
+    isViewingArchive: false,
+    showZeroProjects: false,
     logsExpanded: false,
     sse: null,
     sseRetryDelay: 1200,
@@ -58,6 +61,7 @@
 
       accountName: $('account-name'),
       planName: $('plan-name'),
+      cycleSelect: $('cycle-select'),
       lastUpdated: $('last-updated'),
       remainingCredits: $('remaining-credits'),
       totalCredits: $('total-credits'),
@@ -73,11 +77,14 @@
       heroFooter: $('hero-footer'),
       priorityNoteWrap: $('priority-note-wrap'),
       priorityNote: $('priority-note'),
-      heroVndMeta: $('hero-vnd-meta'),
+      heroValueSummary: $('hero-value-summary'),
 
       projectsCount: $('projects-count'),
+      projectsCycleChip: $('projects-cycle-chip'),
       projectsTotalMeta: $('projects-total-meta'),
       projectsList: $('projects-list'),
+      projectsFilterBar: $('projects-filter-bar'),
+      toggleZeroProjectsBtn: $('toggle-zero-projects-btn'),
 
       logsCount: $('logs-count'),
       toggleLogsBtn: $('toggle-logs-btn'),
@@ -197,16 +204,19 @@
     return pctFmt.format(Math.max(0, Math.min(100, v))) + '%';
   }
 
-  function fmtVndCompact(vnd) {
-    var v = Number(vnd);
+  function fmtVndExact(val) {
+    var v = Number(val);
+    if (!Number.isFinite(v) || v <= 0) return '0 đ';
+    return fmtNum(Math.round(v)) + ' đ';
+  }
+
+  function fmtVndRounded(val) {
+    var v = Number(val);
     if (!Number.isFinite(v) || v <= 0) return '';
-    if (v >= 1000000) {
-      return '~' + (v / 1000000).toFixed(2) + ' tr ₫';
-    }
     if (v >= 1000) {
-      return '~' + Math.round(v / 1000) + 'k ₫';
+      return fmtNum(Math.round(v / 1000) * 1000) + ' đ';
     }
-    return '~' + fmtNum(v) + ' ₫';
+    return fmtNum(Math.round(v)) + ' đ';
   }
 
   function escapeHtml(str) {
@@ -407,9 +417,9 @@
   /* ========================================================================
      Normalize Backend Snapshot (v1.5: clean sorting, VND estimates, audit count)
      ======================================================================== */
-  function normalizeProject(p, vndPerCredit) {
+  function normalizeProject(p, vndPerCredit, forceRecomputeVnd) {
     var creditsUsed = Number(p.credits_used != null ? p.credits_used : 0);
-    var valueVnd = p.value_vnd != null
+    var valueVnd = (!forceRecomputeVnd && p.value_vnd != null)
       ? Number(p.value_vnd)
       : (vndPerCredit > 0 ? Math.round(creditsUsed * vndPerCredit) : 0);
     return {
@@ -453,19 +463,21 @@
       ? Number(acc.used_pct)
       : (totalAvailable > 0 ? (used / totalAvailable) * 100 : 0);
 
-    var monthlyPriceVnd = acc.monthly_price_vnd != null
+    var rawMonthlyPrice = acc.monthly_price_vnd != null
       ? Math.max(0, Number(acc.monthly_price_vnd))
       : DEFAULT_MONTHLY_PRICE_VND;
-    var vndPerCredit = acc.vnd_per_credit != null
-      ? Number(acc.vnd_per_credit)
-      : (monthlyQuota > 0 && monthlyPriceVnd > 0 ? monthlyPriceVnd / monthlyQuota : 0);
-    var remainingValueVnd = acc.remaining_value_vnd != null
+    var isLegacyDefaultPrice = rawMonthlyPrice === 2099000;
+    var monthlyPriceVnd = isLegacyDefaultPrice ? DEFAULT_MONTHLY_PRICE_VND : rawMonthlyPrice;
+    var vndPerCredit = (isLegacyDefaultPrice || acc.vnd_per_credit == null)
+      ? (monthlyQuota > 0 && monthlyPriceVnd > 0 ? monthlyPriceVnd / monthlyQuota : 0)
+      : Number(acc.vnd_per_credit);
+    var remainingValueVnd = (!isLegacyDefaultPrice && acc.remaining_value_vnd != null)
       ? Number(acc.remaining_value_vnd)
       : (vndPerCredit > 0 ? Math.round(remaining * vndPerCredit) : 0);
-    var usedValueVnd = acc.used_value_vnd != null
+    var usedValueVnd = (!isLegacyDefaultPrice && acc.used_value_vnd != null)
       ? Number(acc.used_value_vnd)
       : (vndPerCredit > 0 ? Math.round(used * vndPerCredit) : 0);
-    var totalValueVnd = acc.total_value_vnd != null
+    var totalValueVnd = (!isLegacyDefaultPrice && acc.total_value_vnd != null)
       ? Number(acc.total_value_vnd)
       : (vndPerCredit > 0 ? Math.round(totalAvailable * vndPerCredit) : monthlyPriceVnd);
 
@@ -489,6 +501,7 @@
       purchased_credits: acc.purchased_credits != null ? Number(acc.purchased_credits) : null,
       daily_free_credits: acc.daily_free_credits != null ? Number(acc.daily_free_credits) : null,
       reset_day: Number(acc.reset_day != null ? acc.reset_day : 4),
+      cycle_start_date: acc.cycle_start_date || '',
       next_reset_date: acc.next_reset_date || '',
       days_until_reset: acc.days_until_reset != null ? Number(acc.days_until_reset) : null,
       priority_note: acc.priority_note != null ? String(acc.priority_note) : '',
@@ -499,7 +512,7 @@
 
     var allProjectsRaw = Array.isArray(raw.projects) ? raw.projects : [];
     var allProjects = allProjectsRaw.map(function (p) {
-      return normalizeProject(p, vndPerCredit);
+      return normalizeProject(p, vndPerCredit, isLegacyDefaultPrice);
     }).sort(function (a, b) {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       if (b.credits_used !== a.credits_used) return b.credits_used - a.credits_used;
@@ -507,7 +520,7 @@
     });
 
     var pinnedRaw = Array.isArray(raw.pinned_projects)
-      ? raw.pinned_projects.map(function (p) { return normalizeProject(p, vndPerCredit); }).filter(function (p) { return p.pinned !== false; })
+      ? raw.pinned_projects.map(function (p) { return normalizeProject(p, vndPerCredit, isLegacyDefaultPrice); }).filter(function (p) { return p.pinned !== false; })
       : allProjects.filter(function (p) { return p.pinned !== false; });
     var pinnedProjects = sortProjectsClean(pinnedRaw);
 
@@ -527,11 +540,16 @@
       };
     });
 
+    var cycles = Array.isArray(raw.cycles) ? raw.cycles : [];
+    var selectedCycle = raw.selected_cycle || (cycles.length ? cycles[0] : null);
+
     return {
       account: account,
       projects: allProjects,
       pinned_projects: pinnedProjects,
       report: raw.report || null,
+      cycles: cycles,
+      selected_cycle: selectedCycle,
       logs: logs,
       server_time: raw.server_time || ''
     };
@@ -549,6 +567,15 @@
 
     var acc = next.account;
     var level = getHealthLevel(acc.remaining_pct);
+    var selCycle = next.selected_cycle || null;
+    var isCurrentCycle = !selCycle || selCycle.is_current !== false;
+    state.isViewingArchive = !isCurrentCycle;
+    if (selCycle && selCycle.cycle_key) {
+      state.selectedCycleKey = selCycle.cycle_key;
+    }
+
+    // Cycle selector dropdown (current + archived cycles)
+    renderCycleSelector(next.cycles, selCycle);
 
     // Top bar & page title
     if (el.brandPlatform) el.brandPlatform.textContent = acc.platform || 'Dreamina AI';
@@ -594,15 +621,16 @@
       el.progressTopupMarker.hidden = true;
     }
 
-    // 2 Clean Inline KPIs (Đã dùng + Reset chu kỳ) with subtle secondary VND
+    // 2 Clean Inline KPIs (Đã dùng + Reset chu kỳ)
     el.kpiUsed.textContent = fmtNum(acc.used_credits);
-    var usedVndStr = acc.monthly_price_vnd > 0 ? fmtVndCompact(acc.used_value_vnd) : '';
-    el.kpiUsedPct.textContent = fmtPct(acc.used_pct) + ' tổng gói' + (usedVndStr ? (' · ' + usedVndStr) : '');
+    el.kpiUsedPct.textContent = fmtPct(acc.used_pct) + ' tổng gói';
 
     el.kpiResetDate.textContent = acc.next_reset_date
       ? formatDayMonth(acc.next_reset_date)
       : ('Ngày ' + acc.reset_day);
-    if (acc.days_until_reset != null) {
+    if (!isCurrentCycle) {
+      el.kpiDaysLeft.textContent = 'Chu kỳ đã lưu trữ';
+    } else if (acc.days_until_reset != null) {
       el.kpiDaysLeft.textContent = acc.days_until_reset === 0
         ? 'Reset hôm nay'
         : ('còn ' + acc.days_until_reset + ' ngày');
@@ -610,7 +638,7 @@
       el.kpiDaysLeft.textContent = 'Reset ngày ' + acc.reset_day + ' hàng tháng';
     }
 
-    // Quiet Hero Footer: General Note + Subtle Secondary VND Estimate
+    // Quiet Hero Footer: General Note + Clean Secondary VND Summary
     var cleanNote = acc.priority_note.trim();
     var hasNote = Boolean(cleanNote);
     el.priorityNoteWrap.hidden = !hasNote;
@@ -620,17 +648,16 @@
 
     var hasVndMeta = acc.monthly_price_vnd > 0;
     if (hasVndMeta) {
-      var planPriceStr = fmtVndCompact(acc.monthly_price_vnd);
-      var remVndStr = fmtVndCompact(acc.remaining_value_vnd);
-      el.heroVndMeta.hidden = false;
-      el.heroVndMeta.textContent = planLabel + ' ' + planPriceStr + '/tháng' + (remVndStr ? (' · Còn ' + remVndStr) : '');
+      var usedVndLabel = acc.used_value_vnd > 0 ? fmtVndRounded(acc.used_value_vnd) : '0 đ';
+      el.heroValueSummary.hidden = false;
+      el.heroValueSummary.textContent = 'Giá gói: ' + fmtVndExact(acc.monthly_price_vnd) + ' · Đã tiêu: ' + usedVndLabel;
     } else {
-      el.heroVndMeta.hidden = true;
+      el.heroValueSummary.hidden = true;
     }
     el.heroFooter.hidden = !hasNote && !hasVndMeta;
 
-    // Pinned-Only Projects List
-    renderProjects(next.pinned_projects, prev ? prev.pinned_projects : null, isRealtimeUpdate, acc.monthly_price_vnd > 0);
+    // Pinned-Only Projects List (filtered cleanly by selected billing cycle)
+    renderProjects(next.pinned_projects, prev ? prev.pinned_projects : null, isRealtimeUpdate, acc, next.report, selCycle);
 
     // Ultra-Compact Recent Updates Timeline
     renderLogs(next.logs);
@@ -654,21 +681,95 @@
     el.lastUpdated.title = acc.last_updated_at ? formatFullTime(acc.last_updated_at) : '';
   }
 
-  function renderProjects(pinnedProjects, prevPinned, isRealtimeUpdate, showVnd) {
-    el.projectsCount.textContent = String(pinnedProjects.length);
+  function renderCycleSelector(cycles, selectedCycle) {
+    if (!el.cycleSelect) return;
+    if (!Array.isArray(cycles) || cycles.length === 0) {
+      el.cycleSelect.hidden = true;
+      return;
+    }
+    var currentKey = (selectedCycle && selectedCycle.cycle_key) || cycles[0].cycle_key || '';
+    el.cycleSelect.innerHTML = cycles.map(function (c) {
+      var prefix = c.is_current ? 'Chu kỳ ' : 'Lưu trữ ';
+      var lbl = prefix + (c.label || c.cycle_key);
+      return '<option value="' + escapeHtml(c.cycle_key) + '">' + escapeHtml(lbl) + '</option>';
+    }).join('');
+    el.cycleSelect.value = currentKey;
+    el.cycleSelect.hidden = false;
+  }
+
+  function renderProjects(pinnedProjects, prevPinned, isRealtimeUpdate, account, report, selectedCycle) {
+    var isCurrentCycle = !selectedCycle || selectedCycle.is_current !== false;
+    var cycleLabel = (selectedCycle && selectedCycle.label) ||
+      (report && report.cycle_label) ||
+      (account && account.cycle_start_date && account.next_reset_date
+        ? (formatDayMonth(account.cycle_start_date) + ' – ' + formatDayMonth(account.next_reset_date))
+        : '');
+
+    if (el.projectsCycleChip) {
+      if (cycleLabel) {
+        el.projectsCycleChip.hidden = false;
+        el.projectsCycleChip.setAttribute('data-archived', isCurrentCycle ? 'false' : 'true');
+        el.projectsCycleChip.textContent = isCurrentCycle ? cycleLabel : ('Lưu trữ · ' + cycleLabel);
+      } else {
+        el.projectsCycleChip.hidden = true;
+      }
+    }
+
+    var showVnd = Boolean(account && account.monthly_price_vnd > 0);
+    var vndPerCredit = (account && account.monthly_quota > 0 && account.monthly_price_vnd > 0)
+      ? (account.monthly_price_vnd / account.monthly_quota)
+      : (account && account.vnd_per_credit > 0 ? account.vnd_per_credit : 0);
 
     var totalPinnedCredits = pinnedProjects.reduce(function (sum, p) {
       return sum + Math.max(0, p.credits_used);
     }, 0);
+    var cycleUsedCredits = account ? Math.max(0, Number(account.used_credits) || 0) : totalPinnedCredits;
+    var unallocatedCredits = Math.max(0, cycleUsedCredits - totalPinnedCredits);
+    var activeProjects = pinnedProjects.filter(function (p) { return p.credits_used > 0; });
+    var zeroProjects = pinnedProjects.filter(function (p) { return p.credits_used <= 0; });
 
-    var denominator = Math.max(totalPinnedCredits, 1);
-    el.projectsTotalMeta.textContent = totalPinnedCredits > 0
-      ? ('Tổng phân bổ: ' + fmtNum(totalPinnedCredits) + ' credit')
-      : '';
+    el.projectsCount.textContent = activeProjects.length > 0
+      ? String(activeProjects.length)
+      : String(pinnedProjects.length);
+
+    var denominator = Math.max(cycleUsedCredits, totalPinnedCredits, 1);
+    if (totalPinnedCredits > 0) {
+      var totalPinnedVnd = (showVnd && vndPerCredit > 0)
+        ? fmtVndRounded(totalPinnedCredits * vndPerCredit)
+        : '';
+      if (cycleUsedCredits > 0 && unallocatedCredits > 0) {
+        el.projectsTotalMeta.textContent = 'Đã lọc: ' + fmtNum(totalPinnedCredits) + ' / ' + fmtNum(cycleUsedCredits) + ' credit' +
+          (totalPinnedVnd ? (' · ' + totalPinnedVnd) : '');
+      } else {
+        el.projectsTotalMeta.textContent = fmtNum(totalPinnedCredits) + ' credit' +
+          (totalPinnedVnd ? (' · ' + totalPinnedVnd) : '');
+      }
+    } else if (cycleUsedCredits > 0) {
+      el.projectsTotalMeta.textContent = 'Chưa rà soát chu kỳ · 0 / ' + fmtNum(cycleUsedCredits) + ' credit';
+    } else {
+      el.projectsTotalMeta.textContent = '';
+    }
 
     if (!pinnedProjects.length) {
       el.projectsList.innerHTML = '<div class="empty-state">Chưa có dự án nào được ghim lên báo cáo.</div>';
+      if (el.projectsFilterBar) el.projectsFilterBar.hidden = true;
       return;
+    }
+
+    // Default to showing only active projects (>0 credit) in this cycle when at least 1 has spend
+    var visibleProjects = (activeProjects.length > 0 && !state.showZeroProjects)
+      ? activeProjects
+      : pinnedProjects;
+
+    if (el.projectsFilterBar && el.toggleZeroProjectsBtn) {
+      if (activeProjects.length > 0 && zeroProjects.length > 0) {
+        el.projectsFilterBar.hidden = false;
+        el.toggleZeroProjectsBtn.textContent = state.showZeroProjects
+          ? 'Chỉ hiện dự án có phát sinh (' + activeProjects.length + ')'
+          : ('Xem thêm ' + zeroProjects.length + ' dự án 0 credit trong chu kỳ');
+      } else {
+        el.projectsFilterBar.hidden = true;
+      }
     }
 
     var prevMap = {};
@@ -676,15 +777,24 @@
       prevPinned.forEach(function (p) { prevMap[p.id] = p.credits_used; });
     }
 
-    var editable = Boolean(state.pinVerified);
+    var editable = Boolean(state.pinVerified && isCurrentCycle);
     var editSvg =
       '<svg class="project-edit-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
         '<path d="M12 20h9"/>' +
         '<path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>' +
       '</svg>';
 
-    var html = pinnedProjects.map(function (p) {
-      var sharePct = totalPinnedCredits > 0 ? (p.credits_used / totalPinnedCredits) * 100 : 0;
+    var hintBannerHtml = '';
+    if (isCurrentCycle && totalPinnedCredits === 0 && cycleUsedCredits > 0) {
+      hintBannerHtml =
+        '<div class="cycle-audit-hint">' +
+          'Chu kỳ <strong>' + escapeHtml(cycleLabel || 'hiện tại') + '</strong> đã dùng <strong>' + fmtNum(cycleUsedCredits) + ' credit</strong>. ' +
+          'Bấm <strong>Rà soát live dự án ghim</strong> trên Extension Dreamina (v2.0) để lọc chi tiết theo từng dự án.' +
+        '</div>';
+    }
+
+    var html = visibleProjects.map(function (p) {
+      var sharePct = denominator > 0 ? (p.credits_used / denominator) * 100 : 0;
       var barPct = Math.max(p.credits_used > 0 ? 3 : 0, Math.min(100, (p.credits_used / denominator) * 100));
 
       // Clean minimal metadata: ONLY show real generation count or custom note (zero "Team Media" / "Đang chạy" boilerplate)
@@ -712,7 +822,7 @@
           '</span>'
         : '';
 
-      var vndStr = (showVnd && p.value_vnd > 0) ? fmtVndCompact(p.value_vnd) : '';
+      var vndStr = (showVnd && p.credits_used > 0 && p.value_vnd > 0) ? fmtVndRounded(p.value_vnd) : '';
       var subMetricText = fmtPct(sharePct) + (vndStr ? (' · ' + vndStr) : '');
 
       var rowAttrs =
@@ -748,7 +858,37 @@
       );
     }).join('');
 
-    el.projectsList.innerHTML = html;
+    // Reconciled remainder row so pinned + unallocated ALWAYS totals exact cycle used_credits!
+    var unallocatedRowHtml = '';
+    if (totalPinnedCredits > 0 && unallocatedCredits > 0) {
+      var unPct = (unallocatedCredits / denominator) * 100;
+      var unBarPct = Math.max(2, Math.min(100, unPct));
+      var unVnd = (showVnd && vndPerCredit > 0) ? fmtVndRounded(unallocatedCredits * vndPerCredit) : '';
+      var unSub = fmtPct(unPct) + (unVnd ? (' · ' + unVnd) : '');
+      unallocatedRowHtml =
+        '<div class="project-row project-row--unallocated" data-editable="false">' +
+          '<div class="project-identity">' +
+            '<div class="project-logo" data-has-img="false">••</div>' +
+            '<div class="project-main">' +
+              '<div class="project-title-line">' +
+                '<span class="project-name">Khác / Chưa phân bổ</span>' +
+              '</div>' +
+              '<div class="project-meta">Phiên chưa ghim hoặc chưa đối chiếu trong chu kỳ</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="project-metrics">' +
+            '<div class="project-numbers tabular">' +
+              '<span class="project-credits">' + fmtNum(unallocatedCredits) + '</span>' +
+              '<span class="project-submetrics">' + escapeHtml(unSub) + '</span>' +
+            '</div>' +
+            '<div class="project-bar-track" aria-hidden="true">' +
+              '<div class="project-bar-fill" style="width:' + unBarPct.toFixed(1) + '%"></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+
+    el.projectsList.innerHTML = hintBannerHtml + html + unallocatedRowHtml;
 
     // Graceful fallback if any remote logo image fails to load
     el.projectsList.querySelectorAll('.project-logo-img').forEach(function (img) {
@@ -1069,12 +1209,18 @@
     }
   }
 
-  async function fetchState(showSpinnerText) {
+  async function fetchState(showSpinnerText, cycleKeyOverride) {
     if (showSpinnerText && !state.snapshot) {
       setLiveState('connecting', 'Đang kết nối...');
     }
+    var targetCycle = cycleKeyOverride !== undefined
+      ? String(cycleKeyOverride || '')
+      : (state.isViewingArchive ? state.selectedCycleKey : '');
+    var endpoint = targetCycle
+      ? ('/api/state?cycle=' + encodeURIComponent(targetCycle))
+      : '/api/state';
     try {
-      var res = await fetch(CFG.apiUrl('/api/state'), {
+      var res = await fetch(CFG.apiUrl(endpoint), {
         method: 'GET',
         headers: { 'Accept': 'application/json' },
         cache: 'no-store'
@@ -1138,9 +1284,10 @@
       if (!ev || !ev.data) return;
       try {
         var payload = JSON.parse(ev.data);
+        setLiveState('live', 'Trực tiếp');
+        if (state.isViewingArchive) return;
         var prevRemaining = state.snapshot ? state.snapshot.account.remaining_credits : null;
         renderSnapshot(payload, true);
-        setLiveState('live', 'Trực tiếp');
         if (prevRemaining !== null && state.snapshot && state.snapshot.account.remaining_credits !== prevRemaining && !state.modalOpen) {
           showToast('Cập nhật mới: còn ' + fmtNum(state.snapshot.account.remaining_credits) + ' credit');
         }
@@ -1233,7 +1380,9 @@
         state.snapshot.pinned_projects,
         null,
         false,
-        state.snapshot.account.monthly_price_vnd > 0
+        state.snapshot.account,
+        state.snapshot.report,
+        state.snapshot.selected_cycle
       );
     }
   }
@@ -1704,6 +1853,32 @@
         openModal({ tab: 'projects', editProjectId: pid });
       }
     });
+
+    // Cycle selector change (switch between current billing cycle & archived cycles)
+    if (el.cycleSelect) {
+      el.cycleSelect.addEventListener('change', function () {
+        var picked = el.cycleSelect.value || '';
+        state.showZeroProjects = false;
+        fetchState(false, picked);
+      });
+    }
+
+    // Toggle showing 0-credit projects in selected cycle
+    if (el.toggleZeroProjectsBtn) {
+      el.toggleZeroProjectsBtn.addEventListener('click', function () {
+        state.showZeroProjects = !state.showZeroProjects;
+        if (state.snapshot) {
+          renderProjects(
+            state.snapshot.pinned_projects,
+            null,
+            false,
+            state.snapshot.account,
+            state.snapshot.report,
+            state.snapshot.selected_cycle
+          );
+        }
+      });
+    }
 
     // Toggle logs expansion
     el.toggleLogsBtn.addEventListener('click', function () {

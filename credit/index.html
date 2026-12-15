@@ -6,11 +6,14 @@
   <meta name="theme-color" content="#09090b" id="meta-theme-color" />
   <meta name="description" content="GOSU Credit Manager — Theo dõi credit Dreamina AI theo thời gian thực cho Team Media GOSU." />
   <title>GOSU Credit · Dreamina AI</title>
-  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="icon" type="image/x-icon" href="./favicon.ico?v=1.7" />
+  <link rel="icon" type="image/png" sizes="256x256" href="./favicon.png?v=1.7" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=1.7" />
+  <link rel="manifest" href="./manifest.webmanifest?v=1.7" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=1.7" />
   <script>
     // Apply saved theme before first paint to prevent flash
     (function () {
@@ -85,7 +88,10 @@
           <span class="meta-sep" aria-hidden="true">·</span>
           <span class="plan-tag" id="plan-name">Gói Nâng cao</span>
         </div>
-        <span class="sync-meta" id="last-updated" title="">Đang đồng bộ...</span>
+        <div class="hero-meta-right">
+          <select class="cycle-select tabular" id="cycle-select" aria-label="Chọn chu kỳ theo dõi" hidden></select>
+          <span class="sync-meta" id="last-updated" title="">Đang đồng bộ...</span>
+        </div>
       </div>
 
       <div class="hero-balance-row">
@@ -126,13 +132,13 @@
         </div>
       </div>
 
-      <!-- Quiet Hero Footer: General Note + Subtle Secondary VND Estimate -->
+      <!-- Quiet Hero Footer: General Note + Clean Secondary VND Summary -->
       <div class="hero-footer" id="hero-footer" hidden>
         <div class="hero-note" id="priority-note-wrap" hidden>
           <span class="hero-note-dot" aria-hidden="true"></span>
           <span id="priority-note"></span>
         </div>
-        <span class="hero-vnd-meta tabular" id="hero-vnd-meta" hidden></span>
+        <span class="hero-vnd-meta tabular" id="hero-value-summary" hidden></span>
       </div>
     </section>
 
@@ -142,12 +148,17 @@
         <div class="section-title-group">
           <h2 class="section-title">Đang dùng cho các dự án</h2>
           <span class="section-count tabular" id="projects-count">0</span>
+          <span class="cycle-chip tabular" id="projects-cycle-chip" hidden></span>
         </div>
         <span class="section-meta tabular" id="projects-total-meta"></span>
       </div>
 
       <div class="list-card" id="projects-list">
         <div class="empty-state">Đang tải danh sách dự án...</div>
+      </div>
+
+      <div class="projects-filter-bar" id="projects-filter-bar" hidden>
+        <button type="button" class="text-btn" id="toggle-zero-projects-btn"></button>
       </div>
     </section>
 
@@ -515,8 +526,8 @@
                 </div>
 
                 <div class="field">
-                  <label class="field-label" for="cfg-price-vnd">Giá gói tháng (VNĐ · dùng quy đổi ước tính)</label>
-                  <input type="number" class="input tabular" id="cfg-price-vnd" min="0" step="1000" placeholder="2099000" />
+                  <label class="field-label" for="cfg-price-vnd">Giá gói tháng (VNĐ · mặc định 2,100,000 đ)</label>
+                  <input type="number" class="input tabular" id="cfg-price-vnd" min="0" step="1000" placeholder="2100000" />
                 </div>
 
                 <div class="field">
@@ -563,7 +574,7 @@
   <!-- Quiet Toast -->
   <div class="toast" id="toast" data-visible="false" role="status" aria-live="polite"></div>
 
-  <script src="./config.js"></script>
-  <script src="./app.js"></script>
+  <script src="./config.js?v=1.7"></script>
+  <script src="./app.js?v=1.7"></script>
 </body>
 </html>
